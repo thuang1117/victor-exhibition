@@ -75,6 +75,7 @@ input { font-family:inherit; }
 .grade-sa { background:#fce4ec; color:#c62828; }
 .grade-a { background:#fff3e0; color:#e65100; }
 .grade-normal { background:var(--gray100); color:var(--gray700); }
+.removed-tag { display:inline-block; margin-left:6px; background:#ffebee; color:var(--red); font-size:11px; font-weight:700; padding:2px 8px; border-radius:100px; vertical-align:middle; }
 .registered-badge { background:var(--blue-light); color:var(--blue); font-size:12px; font-weight:700; padding:4px 10px; border-radius:100px; }
  
 .num-input-label { font-size:12px; color:var(--navy); margin-bottom:3px; text-align:center; font-weight:700; }
@@ -206,20 +207,20 @@ const EVENT = {
   title: "2027 VICTOR Q3 新品展示會",          // 待確認：正式活動名稱
   season: "27Q3",
   date: "2027/3/10（三）",
-  calStart: "20270310T040000Z",               // 12:00 台北時間
+  calStart: "20270310T043000Z",               // 12:30 台北時間
   calEnd:   "20270310T083000Z",               // 16:30 台北時間
   venue: "台中麗寶福容大飯店 · L樓 百合廳",
   address: "台中市后里區福容路88號",
   mealInfo: "現場提供中式餐盒午餐、會議茶水及水果",
   capacity: 150,                               // 飯店茶水訂 150 位（訂席確認書）
   shuttleFrom: "高鐵台中站（集合點另行通知）",  // 待確認
-  shuttleTimes: ["10:50", "11:20"],            // 待確認
+  shuttleTimes: ["12:00"],                     // Timmy 12/16 定：去程 12:00 一班
   shuttleReturn: "16:40",                      // 待確認
-  schedule: [                                  // 待確認：場地租用 12:00-17:00
-    { time: "12:00 - 13:00", item: "報到 / 餐盒午餐" },
-    { time: "13:00 - 14:00", item: "新品簡報" },
-    { time: "14:00 - 14:20", item: "特別來賓分享" },
-    { time: "14:20 - 16:30", item: "產品展示・展區自由參觀" },
+  schedule: [                                  // Timmy 12/16 定
+    { time: "12:30 - 13:30", item: "接待報到 / 餐盒午餐" },
+    { time: "13:30 - 14:30", item: "新品簡報" },
+    { time: "14:30 - 14:45", item: "特別來賓分享" },
+    { time: "14:45 - 16:30", item: "產品展示 / 新品試打" },
     { time: "16:30", item: "賦歸" },
   ],
   zones: [
@@ -229,7 +230,7 @@ const EVENT = {
   ],
 };
  
-const REPS = [
+let REPS = [
   { id:"kuo", name:"郭柔安" }, { id:"lin", name:"林洋州" },
   { id:"li", name:"李威辰" }, { id:"he_gy", name:"何冠穎" },
   { id:"he_lw", name:"何立偉" }, { id:"zheng", name:"鄭閎元" },
@@ -240,8 +241,9 @@ const GRADES = ["概念店","特A級店","A級店","一般店"];
 const SUBSIDY = { "概念店":4, "特A級店":4, "A級店":3, "一般店":2 };   // 待確認：沿用 27H1
 const GRADE_CLASS = { "概念店":"grade-concept", "特A級店":"grade-sa", "A級店":"grade-a", "一般店":"grade-normal" };
  
-// ── 經銷商主檔（沿用 27H1，共 199 家）── 待確認：2027 級別／負責業務是否異動
-const DEALERS = [
+// ── 經銷商主檔 ── v8 起以登記表「經銷商名單」分頁為準，由後端載入；
+//    下面這份（27H1 的 199 家）只在讀不到分頁時備用，也是第一次自動建立分頁的內容。
+let DEALERS = [
   {code:"A-03",name:"裕興體育",grade:"一般店",rep:"郭柔安"},{code:"A-08",name:"理想體育",grade:"一般店",rep:"郭柔安"},{code:"H-01",name:"一鳴驚人",grade:"概念店",rep:"郭柔安"},{code:"A-25",name:"昇新體育",grade:"一般店",rep:"郭柔安"},{code:"A-28",name:"劍新",grade:"一般店",rep:"郭柔安"},{code:"A-32",name:"羽雁體育",grade:"特A級店",rep:"郭柔安"},{code:"K-05",name:"良辰擊時",grade:"特A級店",rep:"郭柔安"},{code:"A-35",name:"羽雁汐科體育",grade:"一般店",rep:"郭柔安"},{code:"B-25",name:"傑克體育",grade:"一般店",rep:"郭柔安"},{code:"E-28",name:"羽弦體育",grade:"一般店",rep:"郭柔安"},{code:"H-07",name:"北城體育",grade:"一般店",rep:"郭柔安"},{code:"H-09",name:"永青運動",grade:"一般店",rep:"郭柔安"},{code:"H-23",name:"和興浩克",grade:"一般店",rep:"郭柔安"},{code:"H-27",name:"悅民",grade:"一般店",rep:"郭柔安"},{code:"I-06",name:"丹寧赫",grade:"一般店",rep:"郭柔安"},{code:"J-03",name:"亞洲鐵人",grade:"一般店",rep:"郭柔安"},{code:"J-29",name:"中正體育",grade:"一般店",rep:"郭柔安"},{code:"J-33",name:"上壘",grade:"一般店",rep:"郭柔安"},{code:"J-35",name:"名家體育",grade:"一般店",rep:"郭柔安"},{code:"J-39",name:"立典體育",grade:"一般店",rep:"郭柔安"},{code:"J-55",name:"丹尼爾",grade:"一般店",rep:"郭柔安"},{code:"J-61",name:"心宇體育",grade:"一般店",rep:"郭柔安"},{code:"K-15",name:"華德體育",grade:"一般店",rep:"郭柔安"},{code:"K-30",name:"向前行(強健)",grade:"一般店",rep:"郭柔安"},{code:"K-43",name:"弘大體育",grade:"一般店",rep:"郭柔安"},{code:"K-48",name:"同悅實業",grade:"一般店",rep:"郭柔安"},{code:"K-51",name:"欣達體育",grade:"一般店",rep:"郭柔安"},{code:"K-54",name:"普羅博士",grade:"一般店",rep:"郭柔安"},{code:"K-56",name:"慶哲(成光)",grade:"一般店",rep:"郭柔安"},{code:"K-72",name:"南山企業",grade:"一般店",rep:"郭柔安"},{code:"K-76",name:"富暘體育",grade:"一般店",rep:"郭柔安"},{code:"K-81",name:"祐進",grade:"一般店",rep:"郭柔安"},{code:"K-83",name:"宙斯體育",grade:"一般店",rep:"郭柔安"},{code:"K-93",name:"勁丰",grade:"一般店",rep:"郭柔安"},{code:"K-95",name:"柒柒羽球館",grade:"一般店",rep:"郭柔安"},{code:"A-11",name:"金一體育",grade:"A級店",rep:"郭柔安"},{code:"H-15",name:"北泰企業",grade:"A級店",rep:"郭柔安"},{code:"H-20",name:"弘揚體育",grade:"A級店",rep:"郭柔安"},{code:"J-20",name:"雙劍體育",grade:"A級店",rep:"郭柔安"},{code:"J-32",name:"冠羽體育",grade:"A級店",rep:"郭柔安"},{code:"J-59",name:"世昕體育",grade:"A級店",rep:"郭柔安"},{code:"K-28",name:"華成體育",grade:"A級店",rep:"郭柔安"},{code:"K-40",name:"大自在",grade:"A級店",rep:"郭柔安"},{code:"K-52",name:"中原體育",grade:"A級店",rep:"郭柔安"},
   {code:"M-02",name:"正羽體育",grade:"一般店",rep:"林洋州"},{code:"M-04",name:"頂天體育",grade:"一般店",rep:"林洋州"},{code:"M-11",name:"凱欣體育",grade:"A級店",rep:"林洋州"},{code:"M-12",name:"一心體育",grade:"一般店",rep:"林洋州"},{code:"N-01",name:"佳龍體育",grade:"A級店",rep:"林洋州"},{code:"N-05",name:"長盈體育運動",grade:"一般店",rep:"林洋州"},{code:"N-07",name:"馬吉運動",grade:"一般店",rep:"林洋州"},{code:"N-13",name:"易桓運動",grade:"一般店",rep:"林洋州"},{code:"N-21",name:"建成體育",grade:"一般店",rep:"林洋州"},{code:"N-23",name:"永育體育",grade:"一般店",rep:"林洋州"},{code:"O-08",name:"中友體育",grade:"一般店",rep:"林洋州"},{code:"O-09",name:"大動力",grade:"概念店",rep:"林洋州"},{code:"O-10",name:"大鷲實業",grade:"A級店",rep:"林洋州"},{code:"O-17",name:"立欣體育",grade:"一般店",rep:"林洋州"},{code:"O-18",name:"路寶體育用品",grade:"一般店",rep:"林洋州"},{code:"O-24",name:"永璨體育",grade:"一般店",rep:"林洋州"},{code:"O-27",name:"玉山體育",grade:"一般店",rep:"林洋州"},{code:"O-29",name:"羽海企業",grade:"一般店",rep:"林洋州"},{code:"O-30",name:"飛躍體育",grade:"A級店",rep:"林洋州"},{code:"O-32",name:"典將體育",grade:"A級店",rep:"林洋州"},{code:"O-34",name:"無差別體育",grade:"A級店",rep:"林洋州"},{code:"O-35",name:"三愛服裝",grade:"一般店",rep:"林洋州"},{code:"O-38",name:"佳青羽球",grade:"一般店",rep:"林洋州"},{code:"O-39",name:"台同運動",grade:"概念店",rep:"林洋州"},{code:"O-40",name:"昇活運動",grade:"一般店",rep:"林洋州"},{code:"O-42",name:"永盛體育",grade:"一般店",rep:"林洋州"},{code:"O-47",name:"宏明體育",grade:"一般店",rep:"林洋州"},{code:"O-48",name:"蓋強羽毛",grade:"一般店",rep:"林洋州"},{code:"O-49",name:"樂晴運動",grade:"一般店",rep:"林洋州"},{code:"O-53",name:"豐東羽球",grade:"一般店",rep:"林洋州"},{code:"O-59",name:"東原-福陞羽",grade:"一般店",rep:"林洋州"},{code:"O-60",name:"璞漾健康",grade:"一般店",rep:"林洋州"},{code:"O-62",name:"柏威運動",grade:"一般店",rep:"林洋州"},{code:"O-63",name:"金同利",grade:"一般店",rep:"林洋州"},{code:"O-65",name:"好神運動",grade:"一般店",rep:"林洋州"},{code:"O-68",name:"格志體育",grade:"A級店",rep:"林洋州"},{code:"O-71",name:"忠興羽球",grade:"一般店",rep:"林洋州"},{code:"O-79",name:"洲際羽球",grade:"一般店",rep:"林洋州"},{code:"O-82",name:"大地休閒",grade:"一般店",rep:"林洋州"},{code:"O-83",name:"精銳運動",grade:"一般店",rep:"林洋州"},{code:"O-84",name:"鷲屋",grade:"一般店",rep:"林洋州"},
   {code:"B-08",name:"歐格",grade:"一般店",rep:"李威辰"},{code:"B-11",name:"北關",grade:"A級店",rep:"李威辰"},{code:"B-17",name:"上展",grade:"A級店",rep:"李威辰"},{code:"B-18",name:"奕媞",grade:"一般店",rep:"李威辰"},{code:"B-30",name:"北冠",grade:"A級店",rep:"李威辰"},{code:"D-07",name:"三陽社",grade:"一般店",rep:"李威辰"},{code:"D-08",name:"力揚體育",grade:"特A級店",rep:"李威辰"},{code:"D-11",name:"寰羽體育",grade:"A級店",rep:"李威辰"},{code:"D-12",name:"凱勝體育",grade:"概念店",rep:"李威辰"},{code:"E-05",name:"松山體育",grade:"A級店",rep:"李威辰"},{code:"E-20",name:"喬盛",grade:"一般店",rep:"李威辰"},{code:"G-21",name:"羚躍體育",grade:"一般店",rep:"李威辰"},{code:"G-29",name:"頂尖體育",grade:"A級店",rep:"李威辰"},{code:"H-11",name:"達人體育",grade:"A級店",rep:"李威辰"},{code:"K-13",name:"立人體育",grade:"一般店",rep:"李威辰"},{code:"K-20",name:"人人體育",grade:"一般店",rep:"李威辰"},{code:"K-33",name:"名將體育",grade:"一般店",rep:"李威辰"},{code:"K-37",name:"茂昇體育",grade:"一般店",rep:"李威辰"},{code:"K-41",name:"紅人體育",grade:"一般店",rep:"李威辰"},{code:"K-63",name:"索莎體育",grade:"概念店",rep:"李威辰"},{code:"K-66",name:"SOSA羽球",grade:"概念店",rep:"李威辰"},{code:"K-70",name:"捷豹",grade:"A級店",rep:"李威辰"},{code:"K-88",name:"五羽倫比",grade:"A級店",rep:"李威辰"},
@@ -283,12 +285,47 @@ function googleLogout() {
 function normCode(c) { return String(c || "").trim().toUpperCase(); }
  
 // ── API Helpers ───────────────────────────────────────────────
+const REP_ORDER = REPS.map(r => r.name);   // 業務排序沿用原本順序，名單新增的業務排在後面
+const GRADE_ALIAS = { "概念":"概念店", "特A":"特A級店", "特A級":"特A級店", "A":"A級店", "A級":"A級店", "一般":"一般店" };
+function normGrade(g) {
+  const t = String(g || "").trim().toUpperCase().replace("Ａ","A");
+  if (GRADES.includes(t)) return t;
+  if (GRADE_ALIAS[t]) return GRADE_ALIAS[t];
+  return "一般店";
+}
+// 依後端回傳的經銷商名單重建 DEALERS / REPS；
+// 已登記但不在名單上的店（被刪除）保留顯示並標「已從名單移除」，人數照算、不算在家數裡
+function applyDealerList(list, rawRecords) {
+  if (Array.isArray(list) && list.length) {
+    const seen = new Set(); const out = [];
+    list.forEach(x => {
+      const code = normCode(x && x.code); if (!code || seen.has(code)) return;
+      seen.add(code);
+      out.push({ code, name: String(x.name || code).trim(), grade: normGrade(x.grade), rep: String(x.rep || "").trim() });
+    });
+    if (out.length) DEALERS = out;
+  }
+  DEALERS = DEALERS.filter(d => !d.removed);
+  const known = new Set(DEALERS.map(d => d.code));
+  for (const raw in (rawRecords || {})) {
+    const code = normCode(raw); const r = rawRecords[raw] || {};
+    if (!code || known.has(code)) continue;
+    if (!((Number(r.meat)||0) + (Number(r.veg)||0) + (Number(r.shuttle)||0) > 0)) continue;
+    known.add(code);
+    DEALERS.push({ code, name: String(r.name || code), grade: normGrade(r.grade), rep: String(r.rep || "未指定業務"), removed: true });
+  }
+  const names = [...new Set(DEALERS.map(d => d.rep).filter(Boolean))];
+  names.sort((a,b) => { const ia = REP_ORDER.indexOf(a), ib = REP_ORDER.indexOf(b); return (ia<0?999:ia) - (ib<0?999:ib); });
+  REPS = names.map((n,i) => ({ id: "rep" + i, name: n }));
+}
+ 
 async function apiLoad() {
   if (!API_URL) return {};
   try {
     const res = await fetch(API_URL + "?action=load");
     const data = await res.json();
     if (data.deadline) deadlineISO = String(data.deadline);
+    applyDealerList(data.dealers, data.records);
     if (!data.records) return {};
     const out = {};
     for (const raw in data.records) {
@@ -486,7 +523,7 @@ function renderLanding() {
       <div class="divider"></div>
       <div class="card-pad"><div class="section-label"><span>🚌</span><span>接駁車</span></div>
       <div style="margin-top:8px;font-size:14px;color:var(--gray700);line-height:1.8">
-        <div>上車地點：${EVENT.shuttleFrom}</div><div>去程班次：${EVENT.shuttleTimes.join(" / ")}</div><div>回程班次：${EVENT.shuttleReturn}</div>
+        <div>上車地點：${EVENT.shuttleFrom}</div><div>去程班次：${EVENT.shuttleTimes.join(" / ")}${EVENT.shuttleTimes.length===1?"（僅此一班）":""}</div><div>回程班次：${EVENT.shuttleReturn}</div>
       </div></div>
     </div>
     <div class="card"><div class="card-pad">
@@ -560,7 +597,7 @@ function bindLanding() {
 function mealOf(r) { return (r.meat||0) + (r.veg||0); }
 function isReg(r) { return mealOf(r) > 0 || (r.shuttle||0) > 0; }
 function sumDealers(list) {
-  return list.reduce((a,d)=>{ const r=getRec(d.code); return { meat:a.meat+(r.meat||0), veg:a.veg+(r.veg||0), meal:a.meal+mealOf(r), shuttle:a.shuttle+(r.shuttle||0), reg:a.reg+(isReg(r)?1:0) }; }, {meat:0,veg:0,meal:0,shuttle:0,reg:0});
+  return list.reduce((a,d)=>{ const r=getRec(d.code); return { meat:a.meat+(r.meat||0), veg:a.veg+(r.veg||0), meal:a.meal+mealOf(r), shuttle:a.shuttle+(r.shuttle||0), reg:a.reg+(!d.removed&&isReg(r)?1:0), n:a.n+(d.removed?0:1) }; }, {meat:0,veg:0,meal:0,shuttle:0,reg:0,n:0});
 }
  
 function renderForm() {
@@ -583,9 +620,9 @@ function renderForm() {
   const notdoneCount = gradeFiltered.length - doneCount;
  
   return `<div style="min-height:100vh;background:var(--gray50)">
-    <div class="sticky-header"><button class="back-btn" id="backBtn">←</button><div><h2>${state.rep.name} 的經銷商</h2><small>${allDealers.length} 家經銷商</small></div></div>
+    <div class="sticky-header"><button class="back-btn" id="backBtn">←</button><div><h2>${state.rep.name} 的經銷商</h2><small>${totals.n} 家經銷商${allDealers.length>totals.n?`（另 ${allDealers.length-totals.n} 家已從名單移除）`:""}</small></div></div>
     <div class="summary-bar" id="summaryBar">
-      <div class="stat-badge"><div class="num" id="stat-reg" style="color:var(--blue)">${totals.reg}<span style="font-size:13px;font-weight:400;color:var(--gray500)">/${allDealers.length}</span></div><div class="label">已登記</div></div>
+      <div class="stat-badge"><div class="num" id="stat-reg" style="color:var(--blue)">${totals.reg}<span style="font-size:13px;font-weight:400;color:var(--gray500)">/${totals.n}</span></div><div class="label">已登記</div></div>
       <div class="stat-badge"><div class="num" id="stat-meat" style="color:var(--orange)">${totals.meat}</div><div class="label">葷食餐盒</div></div>
       <div class="stat-badge"><div class="num" id="stat-veg" style="color:#7cb342">${totals.veg}</div><div class="label">素食餐盒</div></div>
       <div class="stat-badge"><div class="num" id="stat-shuttle" style="color:var(--green)">${totals.shuttle}</div><div class="label">接駁車</div></div>
@@ -621,7 +658,7 @@ function renderDealerCard(d) {
   const r = getRec(d.code); const sub = SUBSIDY[d.grade]||2; const total = mealOf(r); const over = total>sub; const reg = isReg(r);
   return `<div class="dealer-card ${reg?'active':''}" id="dc-${d.code}">
     <div class="dealer-header"><div>
-      <span class="dealer-name">${d.name}</span><span class="grade-tag ${GRADE_CLASS[d.grade]}">${d.grade}</span>
+      <span class="dealer-name">${d.name}</span><span class="grade-tag ${GRADE_CLASS[d.grade]}">${d.grade}</span>${d.removed?'<span class="removed-tag">已從名單移除</span>':''}
       <div style="font-size:12px;color:var(--gray500);margin-top:4px">${d.code}　補助 ${sub} 人</div>
     </div>${reg?'<span class="registered-badge">已登記</span>':''}</div>
     <div class="card-columns">
@@ -686,7 +723,7 @@ function updateCardAndSummary(code) {
   const t = sumDealers(myDealers);
   const set = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
   const regEl = document.getElementById('stat-reg');
-  if (regEl) regEl.innerHTML = t.reg + '<span style="font-size:13px;font-weight:400;color:var(--gray500)">/' + myDealers.length + '</span>';
+  if (regEl) regEl.innerHTML = t.reg + '<span style="font-size:13px;font-weight:400;color:var(--gray500)">/' + t.n + '</span>';
   set('stat-meat', t.meat); set('stat-veg', t.veg); set('stat-shuttle', t.shuttle);
   const gf = state.gradeFilter;
   const gradeFiltered = gf === "all" ? myDealers : myDealers.filter(d=>d.grade===gf);
@@ -773,7 +810,7 @@ function bindForm() {
 function getRepStats() {
   return REPS.map(rep => {
     const ds = DEALERS.filter(d=>d.rep===rep.name);
-    return { name: rep.name, total: ds.length, ...sumDealers(ds) };
+    const s = sumDealers(ds); return { name: rep.name, total: s.n, ...s };
   });
 }
  
@@ -894,7 +931,7 @@ function renderAdmin() {
     </tr></thead><tbody>
     ${filtered.map(d=>{ const r=getRec(d.code); const t=mealOf(r); const sub=SUBSIDY[d.grade]||2; const over=t>sub; const reg=isReg(r);
       return `<tr style="border-bottom:1px solid var(--gray100);background:${reg?'#f8fbff':'transparent'}">
-        <td style="font-size:11px">${d.code}</td><td style="font-weight:${reg?600:400}">${d.name}</td><td style="font-size:11px">${d.grade}</td><td style="font-size:11px">${d.rep}</td><td>${sub}</td>
+        <td style="font-size:11px">${d.code}</td><td style="font-weight:${reg?600:400}">${d.name}${d.removed?'<span class="removed-tag">已移除</span>':''}</td><td style="font-size:11px">${d.grade}</td><td style="font-size:11px">${d.rep}</td><td>${sub}</td>
         <td style="font-weight:700;background:${t>0?'#E8F5E9':'transparent'};color:${t>0?'#2E7D32':'var(--gray300)'}">${t}</td>
         <td style="color:${(r.meat||0)>0?'var(--orange)':'var(--gray300)'}">${r.meat||0}</td>
         <td style="color:${(r.veg||0)>0?'#7cb342':'var(--gray300)'}">${r.veg||0}</td>
@@ -942,7 +979,7 @@ function styleSheet(ws, rows, cols, opt) {
 function groupRow(label, list, extra) {
   const t = sumDealers(list);
   const over = list.reduce((a,d)=>a+overOf(d), 0);
-  return [label, ...(extra||[]), t.reg + "/" + list.length, t.meat, t.veg, t.meal, over, t.shuttle];
+  return [label, ...(extra||[]), t.reg + "/" + t.n, t.meat, t.veg, t.meal, over, t.shuttle];
 }
  
 function exportXLSX() {
@@ -983,7 +1020,7 @@ function exportXLSX() {
   const s4 = [["客戶編號","客戶簡稱","店級別","業務姓名","補助人數","餐盒合計","葷食","素食","接駁車人數","備註"]];
   DEALERS.forEach(d => {
     const r = getRec(d.code);
-    s4.push([d.code, d.name, d.grade, d.rep, SUBSIDY[d.grade] || 2, mealOf(r), r.meat||0, r.veg||0, r.shuttle||0, r.note||""]);
+    s4.push([d.code, d.name, d.grade, d.rep, SUBSIDY[d.grade] || 2, mealOf(r), r.meat||0, r.veg||0, r.shuttle||0, (d.removed ? "【已從名單移除】" : "") + (r.note||"")]);
   });
   const g = sumDealers(DEALERS);
   s4.push(["合計","","","","", g.meal, g.meat, g.veg, g.shuttle, ""]);
