@@ -191,7 +191,7 @@ let adminPw = "";              // 只留在這次開啟的頁面記憶體中，�
 let deadlineISO = "";          // 由後端回傳
 function deadlineTime() { const t = Date.parse(deadlineISO); return isNaN(t) ? null : t; }
 function isPastDeadline() { const t = deadlineTime(); return t !== null && Date.now() > t; }
-function formLocked() { return isPastDeadline() && !adminUnlocked; }
+function formLocked() { return !!state.loadError || (isPastDeadline() && !adminUnlocked); }
 function deadlineLabel() {
   const t = deadlineTime(); if (t === null) return "";
   return new Date(t).toLocaleString("zh-TW", { timeZone:"Asia/Taipei", year:"numeric", month:"numeric", day:"numeric", weekday:"short", hour:"2-digit", minute:"2-digit", hour12:false });
@@ -203,20 +203,20 @@ const EVENT = {
   season: "27Q3",
   date: "2027/3/10（三）",
   calStart: "20270310T043000Z",               // 12:30 台北時間
-  calEnd:   "20270310T083000Z",               // 16:30 台北時間
+  calEnd:   "20270310T080000Z",               // 16:00 台北時間
   venue: "台中麗寶福容大飯店 · L樓 百合廳",
   address: "台中市后里區福容路88號",
   mealInfo: "現場提供中式餐盒午餐、會議茶水及水果",
   capacity: 150,                               // 飯店茶水訂 150 位（訂席確認書）
-  shuttleFrom: "高鐵台中站（集合點另行通知）",  // 待確認
+  shuttleFrom: "台中高鐵站 6 號出口",  // Timmy 12/16 定
   shuttleTimes: ["12:00"],                     // Timmy 12/16 定：去程 12:00 一班
-  shuttleReturn: "16:40",                      // 待確認
+  shuttleReturn: "16:00",                      // Timmy 12/16 定
   schedule: [                                  // Timmy 12/16 定
     { time: "12:30 - 13:30", item: "接待報到 / 餐盒午餐" },
     { time: "13:30 - 14:30", item: "新品簡報" },
     { time: "14:30 - 14:45", item: "特別來賓分享" },
-    { time: "14:45 - 16:30", item: "產品展示 / 新品試打" },
-    { time: "16:30", item: "賦歸" },
+    { time: "14:45 - 16:00", item: "產品展示 / 新品試打" },
+    { time: "16:00", item: "賦歸" },
   ],
 };
  
@@ -273,6 +273,8 @@ function googleLogout() {
  
 // ── 代碼一律轉成大寫、去空白，避免同一家店出現兩種寫法 ─────────
 function normCode(c) { return String(c || "").trim().toUpperCase(); }
+// 名稱、備註放進畫面前先轉義，避免名單或備註裡的 < > " & 讓畫面跑掉
+function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c])); }
  
 // ── API Helpers ───────────────────────────────────────────────
 const REP_ORDER = REPS.map(r => r.name);   // 業務排序沿用原本順序，名單新增的業務排在後面
@@ -291,7 +293,7 @@ function applyDealerList(list, rawRecords) {
     list.forEach(x => {
       const code = normCode(x && x.code); if (!code || seen.has(code)) return;
       seen.add(code);
-      out.push({ code, name: String(x.name || code).trim(), grade: normGrade(x.grade), rep: String(x.rep || "").trim() });
+      out.push({ code, name: String(x.name || code).trim(), grade: normGrade(x.grade), rep: String(x.rep || "").trim() || "未指定業務" });
     });
     if (out.length) DEALERS = out;
   }
@@ -302,18 +304,21 @@ function applyDealerList(list, rawRecords) {
     if (!code || known.has(code)) continue;
     if (!((Number(r.meat)||0) + (Number(r.veg)||0) + (Number(r.shuttle)||0) > 0)) continue;
     known.add(code);
-    DEALERS.push({ code, name: String(r.name || code), grade: normGrade(r.grade), rep: String(r.rep || "未指定業務"), removed: true });
+    DEALERS.push({ code, name: String(r.name || code), grade: normGrade(r.grade), rep: String(r.rep || "").trim() || "未指定業務", removed: true });
   }
   const names = [...new Set(DEALERS.map(d => d.rep).filter(Boolean))];
   names.sort((a,b) => { const ia = REP_ORDER.indexOf(a), ib = REP_ORDER.indexOf(b); return (ia<0?999:ia) - (ib<0?999:ib); });
   REPS = names.map((n,i) => ({ id: "rep" + i, name: n }));
 }
  
+// 讀取失敗時回傳 null：畫面保留原本的數字並暫停修改，避免用 0 蓋掉已登記的人數
 async function apiLoad() {
   if (!API_URL) return {};
   try {
     const res = await fetch(API_URL + "?action=load");
     const data = await res.json();
+    if (!data || data.success === false || typeof data.records !== "object") throw new Error((data && data.error) || "bad response");
+    state.loadError = false;
     if (data.deadline) deadlineISO = String(data.deadline);
     applyDealerList(data.dealers, data.records);
     if (!data.records) return {};
@@ -328,22 +333,42 @@ async function apiLoad() {
       };
     }
     return out;
-  } catch(e) { console.error("Load error:", e); return {}; }
+  } catch(e) { console.error("Load error:", e); state.loadError = true; return null; }
+}
+async function reloadRecords() {
+  await flushSaves();                    // 先把還沒送出的修改送完，再讀最新資料
+  const r = await apiLoad();
+  if (r) state.records = r;
+  else showToastEl("讀取失敗，請確認網路後再按重新載入", true);
 }
  
 // 同一家店的儲存排隊依序送出：上一筆回來才送下一筆，
 // 避免 27H1 那種同一秒兩筆一起寫入、表上多出一列的情況
 const _saveTimers = {};
+const _saveArgs = {};
 const _saveChains = {};
-function debouncedSave(dealer, record) {
+let _inflight = 0;
+function debouncedSave(dealer, record, delay) {
+  if (!dealer) return;
   clearTimeout(_saveTimers[dealer.code]);
-  _saveTimers[dealer.code] = setTimeout(() => queueSave(dealer, record), 400);
+  _saveArgs[dealer.code] = [dealer, record];
+  _saveTimers[dealer.code] = setTimeout(() => { delete _saveTimers[dealer.code]; queueSave(dealer, record); }, delay || 400);
 }
 function queueSave(dealer, record) {
   const snapshot = { ...record };
   const prev = _saveChains[dealer.code] || Promise.resolve();
-  _saveChains[dealer.code] = prev.then(() => apiSave(dealer, snapshot));
+  _inflight++;
+  _saveChains[dealer.code] = prev.then(() => apiSave(dealer, snapshot)).finally(() => { _inflight--; });
 }
+// 立刻送出還在等待的修改，並等全部送完
+async function flushSaves() {
+  Object.keys(_saveTimers).forEach(code => { clearTimeout(_saveTimers[code]); delete _saveTimers[code]; queueSave(..._saveArgs[code]); });
+  await Promise.all(Object.values(_saveChains));
+}
+function hasPendingSaves() { return Object.keys(_saveTimers).length > 0 || _inflight > 0; }
+// 切到別的 App 或關掉分頁時，把還沒送出的修改先送出
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") flushSaves(); });
+window.addEventListener("beforeunload", (e) => { if (hasPendingSaves()) { flushSaves(); e.preventDefault(); e.returnValue = ""; } });
  
 async function apiSave(dealer, record) {
   if (!API_URL) return;
@@ -494,6 +519,7 @@ function bannerSVG() {
 function renderLanding() {
   return `<div style="min-height:100vh;background:var(--gray50)">
     ${bannerSVG()}
+    ${state.loadError ? `<div class="card" style="margin-top:16px"><div class="card-pad" style="padding:14px 20px;font-size:14px;background:#ffebee;color:var(--red)">⚠️ 登記資料讀取失敗，請確認網路後重新整理頁面</div></div>` : ''}
     ${deadlineLabel() ? `<div class="card" style="margin-top:16px"><div class="card-pad" style="padding:14px 20px;display:flex;align-items:center;gap:10px;font-size:14px;${isPastDeadline()?'background:#ffebee;color:var(--red)':'background:#fff8e1;color:#e65100'}">
       <span style="font-size:18px">⏰</span><span><b>報名截止：${deadlineLabel()}</b>${isPastDeadline()?'<br><span style="font-size:12px">已截止，登記內容已鎖定，如需修改請聯絡 Timmy</span>':'<br><span style="font-size:12px">截止後將無法新增或修改</span>'}</span>
     </div></div>` : ''}
@@ -534,9 +560,9 @@ function renderLanding() {
       <div class="section-label"><span>👤</span><span>選擇業務登記</span></div>
       ${googleUser
         ? `<p style="font-size:13px;color:var(--gray500);margin:8px 0 0">選擇你的名字，為負責的經銷商登記餐盒及接駁車人數</p>
-          <div class="rep-grid">${REPS.map(r=>`<button class="rep-btn" data-rep="${r.id}">${r.name}</button>`).join('')}</div>`
+          <div class="rep-grid">${REPS.map(r=>`<button class="rep-btn" data-rep="${r.id}">${esc(r.name)}</button>`).join('')}</div>`
         : `<p style="font-size:13px;color:var(--gray500);margin:8px 0 0">⚠️ 請先登入 Google 帳號後才能進行登記</p>
-          <div class="rep-grid">${REPS.map(r=>`<button class="rep-btn" data-rep="${r.id}" disabled style="opacity:0.4;cursor:not-allowed">${r.name}</button>`).join('')}</div>`
+          <div class="rep-grid">${REPS.map(r=>`<button class="rep-btn" data-rep="${r.id}" disabled style="opacity:0.4;cursor:not-allowed">${esc(r.name)}</button>`).join('')}</div>`
       }
     </div></div>
     <div style="padding:0 16px 40px;text-align:center">
@@ -607,7 +633,7 @@ function renderForm() {
   const notdoneCount = gradeFiltered.length - doneCount;
  
   return `<div style="min-height:100vh;background:var(--gray50)">
-    <div class="sticky-header"><button class="back-btn" id="backBtn">←</button><div><h2>${state.rep.name} 的經銷商</h2><small>${totals.n} 家經銷商${allDealers.length>totals.n?`（另 ${allDealers.length-totals.n} 家已從名單移除）`:""}</small></div></div>
+    <div class="sticky-header"><button class="back-btn" id="backBtn">←</button><div><h2>${esc(state.rep.name)} 的經銷商</h2><small>${totals.n} 家經銷商${allDealers.length>totals.n?`（另 ${allDealers.length-totals.n} 家已從名單移除）`:""}</small></div></div>
     <div class="summary-bar" id="summaryBar">
       <div class="stat-badge"><div class="num" id="stat-reg" style="color:var(--blue)">${totals.reg}<span style="font-size:13px;font-weight:400;color:var(--gray500)">/${totals.n}</span></div><div class="label">已登記</div></div>
       <div class="stat-badge"><div class="num" id="stat-meat" style="color:var(--orange)">${totals.meat}</div><div class="label">葷食餐盒</div></div>
@@ -615,12 +641,12 @@ function renderForm() {
       <div class="stat-badge"><div class="num" id="stat-shuttle" style="color:var(--green)">${totals.shuttle}</div><div class="label">接駁車</div></div>
     </div>
     <div style="padding:12px 16px 0">
-      ${formLocked() ? `<div class="warning-box" style="background:#ffebee;border-color:#ef9a9a;color:var(--red);font-size:13px">🔒 報名已於 ${deadlineLabel()} 截止，以下內容僅供查看，如需修改請聯絡 Timmy</div>`
+      ${state.loadError ? `<div class="warning-box" style="background:#ffebee;border-color:#ef9a9a;color:var(--red);font-size:13px">⚠️ 資料讀取失敗，為避免蓋掉已登記的人數，暫時不能修改。請確認網路後按下方「重新載入最新資料」</div>` : formLocked() ? `<div class="warning-box" style="background:#ffebee;border-color:#ef9a9a;color:var(--red);font-size:13px">🔒 報名已於 ${deadlineLabel()} 截止，以下內容僅供查看，如需修改請聯絡 Timmy</div>`
         : (isPastDeadline() && adminUnlocked ? `<div class="warning-box" style="font-size:13px">🔓 已截止，你目前以管理者身分登入，仍可修改</div>`
         : (deadlineLabel() ? `<div style="font-size:12px;color:var(--gray500);margin-bottom:8px">⏰ 報名截止：${deadlineLabel()}</div>` : ''))}
       <div class="search-bar">
         <span class="search-icon">🔍</span>
-        <input type="text" id="dealerSearch" placeholder="搜尋店名或代號..." value="${state.searchQuery}">
+        <input type="text" id="dealerSearch" placeholder="搜尋店名或代號..." value="${esc(state.searchQuery)}">
       </div>
       <div class="grade-filters">
         <button class="grade-filter-btn g-all ${gf==='all'?'active':''}" data-grade="all">全部 ${allDealers.length}</button>
@@ -643,14 +669,14 @@ function renderForm() {
  
 function renderDealerCard(d) {
   const r = getRec(d.code); const sub = SUBSIDY[d.grade]||2; const total = mealOf(r); const over = total>sub; const reg = isReg(r);
-  return `<div class="dealer-card ${reg?'active':''}" id="dc-${d.code}">
+  return `<div class="dealer-card ${reg?'active':''}" id="dc-${esc(d.code)}">
     <div class="dealer-header"><div>
-      <span class="dealer-name">${d.name}</span><span class="grade-tag ${GRADE_CLASS[d.grade]}">${d.grade}</span>${d.removed?'<span class="removed-tag">已從名單移除</span>':''}
-      <div style="font-size:12px;color:var(--gray500);margin-top:4px">${d.code}　補助 ${sub} 人</div>
+      <span class="dealer-name">${esc(d.name)}</span><span class="grade-tag ${GRADE_CLASS[d.grade]}">${d.grade}</span>${d.removed?'<span class="removed-tag">已從名單移除</span>':''}
+      <div style="font-size:12px;color:var(--gray500);margin-top:4px">${esc(d.code)}　補助 ${sub} 人</div>
     </div>${reg?'<span class="registered-badge">已登記</span>':''}</div>
     <div class="card-columns">
       <div class="meal-section">
-        <div class="meal-section-title">🍱 出席餐盒（共 <span class="meal-total-${d.code}">${total}</span> 位）</div>
+        <div class="meal-section-title">🍱 出席餐盒（共 <span class="meal-total-${esc(d.code)}">${total}</span> 位）</div>
         <div class="meal-grid">
           ${numInput(d.code,"meat","葷食",r.meat||0)}
           ${numInput(d.code,"veg","素食",r.veg||0)}
@@ -662,16 +688,16 @@ function renderDealerCard(d) {
         ${numInput(d.code,"shuttle","搭乘人數",r.shuttle||0)}
       </div>
     </div>
-    ${over?`<div class="warning-box" id="warn-${d.code}">⚠️ 出席人數超出補助 ${total-sub} 人，超出部分需自費</div>`:`<div class="warning-box" id="warn-${d.code}" style="display:none"></div>`}
-    <input class="note-input" data-code="${d.code}" data-field="note" placeholder="備註（飲食禁忌、自費、其他...）" value="${(r.note||'').replace(/"/g,'&quot;')}">
+    ${over?`<div class="warning-box" id="warn-${esc(d.code)}">⚠️ 出席人數超出補助 ${total-sub} 人，超出部分需自費</div>`:`<div class="warning-box" id="warn-${esc(d.code)}" style="display:none"></div>`}
+    <input class="note-input" data-code="${esc(d.code)}" data-field="note" placeholder="備註（飲食禁忌、自費、其他...）" value="${esc(r.note||'')}">
   </div>`;
 }
  
 function numInput(code, field, label, val) {
   return `<div><div class="num-input-label">${label}</div><div class="num-input-wrap">
-    <button data-code="${code}" data-field="${field}" data-delta="-1">−</button>
-    <input type="number" class="val num-direct" data-code="${code}" data-field="${field}" value="${val}" min="0" max="99">
-    <button class="plus" data-code="${code}" data-field="${field}" data-delta="1">+</button>
+    <button data-code="${esc(code)}" data-field="${field}" data-delta="-1">−</button>
+    <input type="number" class="val num-direct" data-code="${esc(code)}" data-field="${field}" value="${val}" min="0" max="99">
+    <button class="plus" data-code="${esc(code)}" data-field="${field}" data-delta="1">+</button>
   </div></div>`;
 }
  
@@ -727,7 +753,7 @@ function bindForm() {
     document.querySelectorAll('.num-input-wrap button, .num-direct, .note-input').forEach(el => { el.disabled = true; el.style.opacity = "0.5"; });
   }
   $('#backBtn').onclick = () => { state.searchQuery=""; state.gradeFilter="all"; state.statusFilter="all"; state.view="landing"; render(); };
-  $('#refreshBtn').onclick = async () => { state.loading=true; render(); state.records=await apiLoad(); state.loading=false; render(); };
+  $('#refreshBtn').onclick = async () => { state.loading=true; render(); await reloadRecords(); state.loading=false; render(); };
   const searchInput = document.getElementById('dealerSearch');
   if (searchInput) {
     let isComposing = false;
@@ -766,29 +792,25 @@ function bindForm() {
     };
   });
   document.querySelectorAll('.num-direct').forEach(inp => {
-    let timer;
     inp.onfocus = () => inp.select();
     inp.oninput = () => {
       if (formLocked()) return;
-      clearTimeout(timer);
       const {code,field} = inp.dataset;
       const rec = getRec(code);
       rec[field] = Math.max(0, Math.min(99, parseInt(inp.value) || 0));
       state.records[code] = rec;
       updateCardAndSummary(code);
-      timer = setTimeout(() => debouncedSave(DEALERS.find(d=>d.code===code), rec), 600);
+      debouncedSave(DEALERS.find(d=>d.code===code), rec, 1000);
     };
   });
   document.querySelectorAll('.note-input').forEach(inp => {
-    let timer;
     inp.oninput = () => {
       if (formLocked()) return;
-      clearTimeout(timer);
       const code = inp.dataset.code;
       const rec = getRec(code);
       rec.note = inp.value;
       state.records[code] = rec;
-      timer = setTimeout(() => debouncedSave(DEALERS.find(d=>d.code===code), rec), 800);
+      debouncedSave(DEALERS.find(d=>d.code===code), rec, 1200);
     };
   });
 }
@@ -851,7 +873,7 @@ function renderAdmin() {
             <div style="width:100%;max-width:40px;position:relative;height:${barH}px;background:var(--gray200);border-radius:4px;overflow:hidden">
               <div style="position:absolute;bottom:0;width:100%;height:${fillH}px;background:${isTotal?'var(--orange)':'var(--blue)'};border-radius:4px"></div>
             </div>
-            <div style="font-size:10px;color:var(--gray700);margin-top:6px;font-weight:${isTotal?700:400}">${d.fullName.slice(0,3)}</div>
+            <div style="font-size:10px;color:var(--gray700);margin-top:6px;font-weight:${isTotal?700:400}">${esc(d.fullName.slice(0,3))}</div>
             <div style="font-size:9px;color:var(--gray500)">${d.reg}/${d.total}</div>
           </div>`;
         }).join('')}
@@ -882,7 +904,7 @@ function renderAdmin() {
         <div style="display:flex;flex-direction:column;gap:6px">
           ${repStats.map((s,i)=>{
             const pct = grand.reg > 0 ? Math.round(s.reg / grand.reg * 100) : 0;
-            return '<div style="display:flex;align-items:center;gap:8px;font-size:12px"><div style="width:12px;height:12px;border-radius:2px;background:'+pieColors[i%pieColors.length]+';flex-shrink:0"></div><span style="color:var(--gray700)">'+s.name+'</span><span style="font-weight:700;color:var(--navy)">'+s.reg+'家</span><span style="color:var(--gray500)">('+pct+'%)</span></div>';
+            return '<div style="display:flex;align-items:center;gap:8px;font-size:12px"><div style="width:12px;height:12px;border-radius:2px;background:'+pieColors[i%pieColors.length]+';flex-shrink:0"></div><span style="color:var(--gray700)">'+esc(s.name)+'</span><span style="font-weight:700;color:var(--navy)">'+s.reg+'家</span><span style="color:var(--gray500)">('+pct+'%)</span></div>';
           }).join('')}
         </div>
       </div>
@@ -895,7 +917,7 @@ function renderAdmin() {
       <th style="background:#F3E5F5;color:#6A1B9A">接駁車</th>
     </tr></thead><tbody>
     ${repStats.map(s=>`<tr style="border-bottom:1px solid var(--gray100)">
-      <td style="font-weight:600">${s.name}</td><td>${s.reg}/${s.total}</td>
+      <td style="font-weight:600">${esc(s.name)}</td><td>${s.reg}/${s.total}</td>
       <td style="font-weight:700;background:#E8F5E9;color:#2E7D32">${s.meal}</td><td>${s.meat}</td><td>${s.veg}</td>
       <td style="font-weight:700;background:#F3E5F5;color:#6A1B9A">${s.shuttle}</td>
     </tr>`).join('')}
@@ -908,7 +930,7 @@ function renderAdmin() {
  
     <div style="margin:0 16px 12px;display:flex;gap:6px;flex-wrap:wrap">
       <button class="filter-chip ${state.filterRep==='all'?'active':''}" data-filter="all">全部</button>
-      ${REPS.map(r=>`<button class="filter-chip ${state.filterRep===r.name?'active':''}" data-filter="${r.name}">${r.name}</button>`).join('')}
+      ${REPS.map(r=>`<button class="filter-chip ${state.filterRep===r.name?'active':''}" data-filter="${esc(r.name)}">${esc(r.name)}</button>`).join('')}
     </div>
  
     <div class="card" style="margin-bottom:40px"><div style="overflow-x:auto"><table><thead><tr>
@@ -918,12 +940,12 @@ function renderAdmin() {
     </tr></thead><tbody>
     ${filtered.map(d=>{ const r=getRec(d.code); const t=mealOf(r); const sub=SUBSIDY[d.grade]||2; const over=t>sub; const reg=isReg(r);
       return `<tr style="border-bottom:1px solid var(--gray100);background:${reg?'#f8fbff':'transparent'}">
-        <td style="font-size:11px">${d.code}</td><td style="font-weight:${reg?600:400}">${d.name}${d.removed?'<span class="removed-tag">已移除</span>':''}</td><td style="font-size:11px">${d.grade}</td><td style="font-size:11px">${d.rep}</td><td>${sub}</td>
+        <td style="font-size:11px">${esc(d.code)}</td><td style="font-weight:${reg?600:400}">${esc(d.name)}${d.removed?'<span class="removed-tag">已移除</span>':''}</td><td style="font-size:11px">${esc(d.grade)}</td><td style="font-size:11px">${esc(d.rep)}</td><td>${sub}</td>
         <td style="font-weight:700;background:${t>0?'#E8F5E9':'transparent'};color:${t>0?'#2E7D32':'var(--gray300)'}">${t}</td>
         <td style="color:${(r.meat||0)>0?'var(--orange)':'var(--gray300)'}">${r.meat||0}</td>
         <td style="color:${(r.veg||0)>0?'#7cb342':'var(--gray300)'}">${r.veg||0}</td>
         <td style="font-weight:700;background:${(r.shuttle||0)>0?'#F3E5F5':'transparent'};color:${(r.shuttle||0)>0?'#6A1B9A':'var(--gray300)'}">${r.shuttle||0}</td>
-        <td style="font-size:11px;color:${over?'var(--red)':'var(--gray500)'};max-width:100px;overflow:hidden;text-overflow:ellipsis">${over?'⚠️超額 ':''}${r.note||''}</td></tr>`;
+        <td style="font-size:11px;color:${over?'var(--red)':'var(--gray500)'};max-width:100px;overflow:hidden;text-overflow:ellipsis">${over?'⚠️超額 ':''}${esc(r.note||'')}</td></tr>`;
     }).join('')}
     </tbody></table></div></div>
   </div>`;
@@ -931,7 +953,7 @@ function renderAdmin() {
  
 function bindAdmin() {
   $('#backBtn').onclick = () => { state.view="landing"; render(); };
-  $('#refreshAdmin').onclick = async () => { state.loading=true; render(); state.records=await apiLoad(); state.loading=false; state.view="admin"; render(); };
+  $('#refreshAdmin').onclick = async () => { state.loading=true; render(); await reloadRecords(); state.loading=false; state.view="admin"; render(); };
   $('#exportBtn').onclick = exportXLSX;
   document.querySelectorAll('.filter-chip').forEach(c => {
     c.onclick = () => { state.filterRep = c.dataset.filter; render(); };
@@ -1036,7 +1058,7 @@ function showToastEl(msg, isErr) {
 document.addEventListener("click", async (e) => {
   if (e.target.id === "configSave") {
     const val = document.getElementById("apiInput")?.value?.trim();
-    if (val) { API_URL=val; localStorage.setItem(API_KEY_STORE, val); state.loading=true; render(); state.records=await apiLoad(); state.loading=false; render(); }
+    if (val) { API_URL=val; localStorage.setItem(API_KEY_STORE, val); state.loading=true; render(); state.records=(await apiLoad()) || {}; state.loading=false; render(); }
   }
 });
  
@@ -1044,7 +1066,7 @@ document.addEventListener("click", async (e) => {
 async function init() {
   render();
   if (!API_URL) { state.loading=false; render(); return; }
-  state.records = await apiLoad();
+  state.records = (await apiLoad()) || {};
   state.loading = false;
   render();
 }
