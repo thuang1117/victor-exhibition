@@ -43,11 +43,6 @@ input { font-family:inherit; }
 .section-label span:first-child { font-size:18px; }
 .divider { height:1px; background:var(--gray200); margin:0 20px; }
  
-/* ─────────────────────── ZONES (27Q3 展區) ──────────────────── */
-.zone-grid { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin-top:10px; }
-.zone-item { background:var(--blue-light); border-radius:12px; padding:12px 6px; text-align:center; }
-.zone-item .zi { font-size:22px; }
-.zone-item .zn { font-size:13px; font-weight:700; color:var(--blue); margin-top:4px; line-height:1.4; }
  
 /* ─────────────────────── REP SELECT ─────────────────────────── */
 .rep-grid { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:16px; }
@@ -222,11 +217,6 @@ const EVENT = {
     { time: "14:30 - 14:45", item: "特別來賓分享" },
     { time: "14:45 - 16:30", item: "產品展示 / 新品試打" },
     { time: "16:30", item: "賦歸" },
-  ],
-  zones: [
-    { icon: "🆕", name: "季度新品" },
-    { icon: "🏸", name: "日日羽球專區" },
-    { icon: "🏓", name: "VICTOR 匹克球系列區" },
   ],
 };
  
@@ -517,9 +507,6 @@ function renderLanding() {
       <div class="divider"></div>
       <div class="card-pad"><div class="section-label"><span>🕐</span><span>活動流程</span></div>
       <div style="margin-top:8px">${EVENT.schedule.map(s=>`<div style="display:flex;gap:12px;padding:6px 0;font-size:14px"><span style="color:var(--blue);font-weight:500;min-width:110px">${s.time}</span><span style="color:var(--gray700)">${s.item}</span></div>`).join('')}</div></div>
-      <div class="divider"></div>
-      <div class="card-pad"><div class="section-label"><span>🎪</span><span>展區</span></div>
-      <div class="zone-grid">${EVENT.zones.map(z=>`<div class="zone-item"><div class="zi">${z.icon}</div><div class="zn">${z.name}</div></div>`).join('')}</div></div>
       <div class="divider"></div>
       <div class="card-pad"><div class="section-label"><span>🚌</span><span>接駁車</span></div>
       <div style="margin-top:8px;font-size:14px;color:var(--gray700);line-height:1.8">
