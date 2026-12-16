@@ -187,9 +187,19 @@ let API_URL = localStorage.getItem(API_KEY_STORE) || API_URL_DEFAULT;
 const GOOGLE_CLIENT_ID = "815722039173-bo7mf2i6lovtdjnt5jsrp8bhc4ogrsgq.apps.googleusercontent.com";
  
 // ── 管理後台密碼 ─────────────────────────────────────────────
-// ★ 上線前請把下面這行改回你原本的後台密碼（或設一個新的）
-const ADMIN_PASSWORD = "2027";
+// 密碼不再寫在網頁裡：存在 Apps Script 的「指令碼屬性 ADMIN_PASSWORD」，由後端比對。
 let adminUnlocked = false;
+let adminPw = "";              // 只留在這次開啟的頁面記憶體中，不存瀏覽器
+ 
+// ── 報名截止 ── 截止時間設定在 Apps Script 的 DEADLINE（只改那一處）
+let deadlineISO = "";          // 由後端回傳
+function deadlineTime() { const t = Date.parse(deadlineISO); return isNaN(t) ? null : t; }
+function isPastDeadline() { const t = deadlineTime(); return t !== null && Date.now() > t; }
+function formLocked() { return isPastDeadline() && !adminUnlocked; }
+function deadlineLabel() {
+  const t = deadlineTime(); if (t === null) return "";
+  return new Date(t).toLocaleString("zh-TW", { timeZone:"Asia/Taipei", year:"numeric", month:"numeric", day:"numeric", weekday:"short", hour:"2-digit", minute:"2-digit", hour12:false });
+}
  
 // ── Event Config（27Q3）── 標「待確認」的請在上線前確認 ─────────
 const EVENT = {
@@ -278,6 +288,7 @@ async function apiLoad() {
   try {
     const res = await fetch(API_URL + "?action=load");
     const data = await res.json();
+    if (data.deadline) deadlineISO = String(data.deadline);
     if (!data.records) return {};
     const out = {};
     for (const raw in data.records) {
@@ -325,12 +336,14 @@ async function apiSave(dealer, record) {
         shuttle: record.shuttle || 0,
         note: record.note || "",
         googleEmail: googleUser?.email || "",
-        updatedBy: state.rep?.name || ""
+        updatedBy: (adminUnlocked ? "管理者・" : "") + (state.rep?.name || ""),
+        password: adminUnlocked ? adminPw : ""
       })
     });
-    let ok = res.ok;
-    try { const j = await res.json(); if (j && j.success === false) ok = false; } catch(_) {}
-    if (!ok) showToastEl("儲存失敗，請按重新載入後再試", true);
+    let ok = res.ok, err = "";
+    try { const j = await res.json(); if (j && j.success === false) { ok = false; err = j.error || ""; } } catch(_) {}
+    if (err === "closed") showToastEl("報名已截止，這筆沒有存入", true);
+    else if (!ok) showToastEl("儲存失敗，請按重新載入後再試", true);
   } catch(e) {
     console.error("Save error:", e);
     showToastEl("儲存失敗，請按重新載入後再試", true);
@@ -338,8 +351,17 @@ async function apiSave(dealer, record) {
 }
  
 async function apiReset() {
-  if (!API_URL) return;
-  try { await fetch(API_URL, { method:"POST", headers:{"Content-Type":"text/plain"}, body:JSON.stringify({action:"reset"}) }); } catch(e) { console.error(e); }
+  if (!API_URL || !adminUnlocked) return;
+  try { await fetch(API_URL, { method:"POST", headers:{"Content-Type":"text/plain"}, body:JSON.stringify({action:"reset", password: adminPw}) }); } catch(e) { console.error(e); }
+}
+ 
+// 後台密碼交給 Apps Script 比對，網頁原始碼裡沒有密碼
+async function apiAuth(pw) {
+  try {
+    const res = await fetch(API_URL, { method:"POST", headers:{"Content-Type":"text/plain"}, body:JSON.stringify({action:"auth", password: pw}) });
+    const j = await res.json();
+    return j || { success:false };
+  } catch(e) { console.error(e); return { success:false, error:"network" }; }
 }
  
 // ── Render Engine ─────────────────────────────────────────────
@@ -445,6 +467,9 @@ function bannerSVG() {
 function renderLanding() {
   return `<div style="min-height:100vh;background:var(--gray50)">
     ${bannerSVG()}
+    ${deadlineLabel() ? `<div class="card" style="margin-top:16px"><div class="card-pad" style="padding:14px 20px;display:flex;align-items:center;gap:10px;font-size:14px;${isPastDeadline()?'background:#ffebee;color:var(--red)':'background:#fff8e1;color:#e65100'}">
+      <span style="font-size:18px">⏰</span><span><b>報名截止：${deadlineLabel()}</b>${isPastDeadline()?'<br><span style="font-size:12px">已截止，登記內容已鎖定，如需修改請聯絡 Timmy</span>':'<br><span style="font-size:12px">截止後將無法新增或修改</span>'}</span>
+    </div></div>` : ''}
     <div class="card" style="margin-top:16px"><div class="card-pad">
       <div class="section-label"><span>📍</span><span>活動地點</span></div>
       <div style="margin-top:8px;font-size:14px;color:var(--gray700);line-height:1.8">
@@ -517,11 +542,16 @@ function bindLanding() {
       btn.onclick = () => { state.rep = REPS.find(r=>r.id===btn.dataset.rep); state.view="form"; render(); };
     });
   }
-  $('#adminBtn').onclick = () => {
+  $('#adminBtn').onclick = async () => {
     if (adminUnlocked) { state.view="admin"; render(); return; }
     const pw = prompt("請輸入管理後台密碼：");
-    if (pw === ADMIN_PASSWORD) { adminUnlocked = true; state.view="admin"; render(); }
-    else if (pw !== null) { alert("密碼錯誤"); }
+    if (pw === null || pw === "") return;
+    const r = await apiAuth(pw);
+    if (r.success) { adminUnlocked = true; adminPw = pw; state.view="admin"; render(); }
+    else if (r.error === "not_set") alert("後台密碼還沒設定：請到 Apps Script 的指令碼屬性加入 ADMIN_PASSWORD");
+    else if (r.error === "network") alert("連線失敗，請稍後再試");
+    else if (r.error === "too_many") alert("密碼錯誤太多次，請 10 分鐘後再試");
+    else alert("密碼錯誤");
   };
   $('#configBtn').onclick = () => { API_URL=""; render(); };
 }
@@ -561,6 +591,9 @@ function renderForm() {
       <div class="stat-badge"><div class="num" id="stat-shuttle" style="color:var(--green)">${totals.shuttle}</div><div class="label">接駁車</div></div>
     </div>
     <div style="padding:12px 16px 0">
+      ${formLocked() ? `<div class="warning-box" style="background:#ffebee;border-color:#ef9a9a;color:var(--red);font-size:13px">🔒 報名已於 ${deadlineLabel()} 截止，以下內容僅供查看，如需修改請聯絡 Timmy</div>`
+        : (isPastDeadline() && adminUnlocked ? `<div class="warning-box" style="font-size:13px">🔓 已截止，你目前以管理者身分登入，仍可修改</div>`
+        : (deadlineLabel() ? `<div style="font-size:12px;color:var(--gray500);margin-bottom:8px">⏰ 報名截止：${deadlineLabel()}</div>` : ''))}
       <div class="search-bar">
         <span class="search-icon">🔍</span>
         <input type="text" id="dealerSearch" placeholder="搜尋店名或代號..." value="${state.searchQuery}">
@@ -665,6 +698,10 @@ function updateCardAndSummary(code) {
 }
  
 function bindForm() {
+  const locked = formLocked();
+  if (locked) {
+    document.querySelectorAll('.num-input-wrap button, .num-direct, .note-input').forEach(el => { el.disabled = true; el.style.opacity = "0.5"; });
+  }
   $('#backBtn').onclick = () => { state.searchQuery=""; state.gradeFilter="all"; state.statusFilter="all"; state.view="landing"; render(); };
   $('#refreshBtn').onclick = async () => { state.loading=true; render(); state.records=await apiLoad(); state.loading=false; render(); };
   const searchInput = document.getElementById('dealerSearch');
@@ -692,6 +729,7 @@ function bindForm() {
   });
   document.querySelectorAll('.num-input-wrap button').forEach(btn => {
     btn.onclick = () => {
+      if (formLocked()) return;
       const {code,field,delta} = btn.dataset;
       if (!delta) return;
       const rec = getRec(code);
@@ -707,6 +745,7 @@ function bindForm() {
     let timer;
     inp.onfocus = () => inp.select();
     inp.oninput = () => {
+      if (formLocked()) return;
       clearTimeout(timer);
       const {code,field} = inp.dataset;
       const rec = getRec(code);
@@ -719,6 +758,7 @@ function bindForm() {
   document.querySelectorAll('.note-input').forEach(inp => {
     let timer;
     inp.oninput = () => {
+      if (formLocked()) return;
       clearTimeout(timer);
       const code = inp.dataset.code;
       const rec = getRec(code);
@@ -874,40 +914,84 @@ function bindAdmin() {
   });
 }
  
-function exportXLSX() {
-  const headers = ["客戶編號","客戶簡稱","店級別","業務姓名","補助人數","餐盒合計","葷食","素食","接駁車人數","備註"];
-  const data = [headers];
-  DEALERS.forEach(d => {
-    const r = getRec(d.code);
-    data.push([d.code, d.name, d.grade, d.rep, SUBSIDY[d.grade] || 2, mealOf(r), r.meat||0, r.veg||0, r.shuttle||0, r.note||""]);
-  });
-  const g = sumDealers(DEALERS);
-  const totalRow = ["合計","","","","", g.meal, g.meat, g.veg, g.shuttle, ""];
-  data.push(totalRow);
+// ── 匯出 Excel：依業務、依店級別兩張統計表 + 明細（給麗寶餐盒與接駁車用）──
+function overOf(d) { const t = mealOf(getRec(d.code)); const sub = SUBSIDY[d.grade] || 2; return Math.max(0, t - sub); }
  
-  const wb = XLSX.utils.book_new();
-  const ws = XLSX.utils.aoa_to_sheet(data);
-  ws['!cols'] = [{wch:10},{wch:14},{wch:8},{wch:10},{wch:8},{wch:10},{wch:8},{wch:8},{wch:12},{wch:24}];
- 
-  const centerAlign = {horizontal:"center"};
-  for (let r = 0; r < data.length; r++) {
-    for (let c = 0; c < headers.length; c++) {
+function styleSheet(ws, rows, cols, opt) {
+  const center = {horizontal:"center"};
+  const last = rows.length - 1;
+  for (let r = 0; r < rows.length; r++) {
+    for (let c = 0; c < cols; c++) {
       const ref = XLSX.utils.encode_cell({r, c});
-      if (!ws[ref]) ws[ref] = {v: data[r][c], t: typeof data[r][c] === 'number' ? 'n' : 's'};
+      if (!ws[ref]) ws[ref] = {v: rows[r][c] ?? "", t: typeof rows[r][c] === 'number' ? 'n' : 's'};
       if (r === 0) {
-        ws[ref].s = { fill: {fgColor:{rgb: c===5 ? "2E7D32" : c===8 ? "6A1B9A" : "0B308E"}}, font: {color:{rgb:"FFFFFF"}, bold:true, sz:11}, alignment: centerAlign };
-      } else if (c === 5) {
-        ws[ref].s = { fill: {fgColor:{rgb: r===data.length-1 ? "C8E6C9" : "E8F5E9"}}, font: {color:{rgb:"2E7D32"}, bold:true}, alignment: centerAlign };
-      } else if (c === 8) {
-        ws[ref].s = { fill: {fgColor:{rgb: r===data.length-1 ? "E1BEE7" : "F3E5F5"}}, font: {color:{rgb:"6A1B9A"}, bold:true}, alignment: centerAlign };
-      } else if (r === data.length-1) {
-        ws[ref].s = { font: {bold:true}, alignment: centerAlign };
-      } else if (c !== 1 && c !== 9) {
-        ws[ref].s = { alignment: centerAlign };
+        ws[ref].s = { fill:{fgColor:{rgb: c===opt.mealCol ? "2E7D32" : c===opt.shuttleCol ? "6A1B9A" : "0B308E"}}, font:{color:{rgb:"FFFFFF"}, bold:true, sz:11}, alignment:center };
+      } else if (c === opt.mealCol) {
+        ws[ref].s = { fill:{fgColor:{rgb: (opt.total && r===last) ? "C8E6C9" : "E8F5E9"}}, font:{color:{rgb:"2E7D32"}, bold:true}, alignment:center };
+      } else if (c === opt.shuttleCol) {
+        ws[ref].s = { fill:{fgColor:{rgb: (opt.total && r===last) ? "E1BEE7" : "F3E5F5"}}, font:{color:{rgb:"6A1B9A"}, bold:true}, alignment:center };
+      } else if (opt.total && r === last) {
+        ws[ref].s = { font:{bold:true}, alignment:center };
+      } else if (!(opt.leftCols || []).includes(c)) {
+        ws[ref].s = { alignment:center };
       }
     }
   }
-  XLSX.utils.book_append_sheet(wb, ws, "展示會登記");
+}
+ 
+function groupRow(label, list, extra) {
+  const t = sumDealers(list);
+  const over = list.reduce((a,d)=>a+overOf(d), 0);
+  return [label, ...(extra||[]), t.reg + "/" + list.length, t.meat, t.veg, t.meal, over, t.shuttle];
+}
+ 
+function exportXLSX() {
+  const wb = XLSX.utils.book_new();
+  const headTail = ["已登記/家數","葷食","素食","餐盒合計","超出補助(自費)","接駁車人數"];
+ 
+  // 1) 依業務
+  const s1 = [["業務", ...headTail]];
+  REPS.forEach(rep => s1.push(groupRow(rep.name, DEALERS.filter(d=>d.rep===rep.name))));
+  s1.push(groupRow("合計", DEALERS));
+  const ws1 = XLSX.utils.aoa_to_sheet(s1);
+  ws1['!cols'] = [{wch:10},{wch:12},{wch:8},{wch:8},{wch:10},{wch:14},{wch:12}];
+  styleSheet(ws1, s1, 7, {mealCol:4, shuttleCol:6, total:true});
+  XLSX.utils.book_append_sheet(wb, ws1, "依業務");
+ 
+  // 2) 依店級別
+  const s2 = [["店級別","每家補助", ...headTail]];
+  GRADES.forEach(g => s2.push(groupRow(g, DEALERS.filter(d=>d.grade===g), [SUBSIDY[g] || 2])));
+  s2.push(groupRow("合計", DEALERS, [""]));
+  const ws2 = XLSX.utils.aoa_to_sheet(s2);
+  ws2['!cols'] = [{wch:10},{wch:10},{wch:12},{wch:8},{wch:8},{wch:10},{wch:14},{wch:12}];
+  styleSheet(ws2, s2, 8, {mealCol:5, shuttleCol:7, total:true});
+  XLSX.utils.book_append_sheet(wb, ws2, "依店級別");
+ 
+  // 3) 業務 × 店級別
+  const s3 = [["業務","店級別", ...headTail]];
+  REPS.forEach(rep => GRADES.forEach(g => {
+    const list = DEALERS.filter(d=>d.rep===rep.name && d.grade===g);
+    if (list.length) s3.push(groupRow(rep.name, list, [g]));
+  }));
+  s3.push(groupRow("合計", DEALERS, [""]));
+  const ws3 = XLSX.utils.aoa_to_sheet(s3);
+  ws3['!cols'] = [{wch:10},{wch:10},{wch:12},{wch:8},{wch:8},{wch:10},{wch:14},{wch:12}];
+  styleSheet(ws3, s3, 8, {mealCol:5, shuttleCol:7, total:true});
+  XLSX.utils.book_append_sheet(wb, ws3, "業務x店級別");
+ 
+  // 4) 明細
+  const s4 = [["客戶編號","客戶簡稱","店級別","業務姓名","補助人數","餐盒合計","葷食","素食","接駁車人數","備註"]];
+  DEALERS.forEach(d => {
+    const r = getRec(d.code);
+    s4.push([d.code, d.name, d.grade, d.rep, SUBSIDY[d.grade] || 2, mealOf(r), r.meat||0, r.veg||0, r.shuttle||0, r.note||""]);
+  });
+  const g = sumDealers(DEALERS);
+  s4.push(["合計","","","","", g.meal, g.meat, g.veg, g.shuttle, ""]);
+  const ws4 = XLSX.utils.aoa_to_sheet(s4);
+  ws4['!cols'] = [{wch:10},{wch:14},{wch:8},{wch:10},{wch:8},{wch:10},{wch:8},{wch:8},{wch:12},{wch:24}];
+  styleSheet(ws4, s4, 10, {mealCol:5, shuttleCol:8, total:true, leftCols:[1,9]});
+  XLSX.utils.book_append_sheet(wb, ws4, "明細");
+ 
   XLSX.writeFile(wb, "VICTOR_" + EVENT.season + "_展示會登記_" + new Date().toISOString().slice(0,10) + ".xlsx");
 }
  
